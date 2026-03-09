@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+
+<html lang="ru">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Iron Thunder - Fixed Physics</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+
+        @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@700&display=swap');
+
+
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            cursor: crosshair;
+            font-family: 'Courier Prime', monospace;
+        }
+
+        #ui {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            color: #eee;
+        }
+
+
+
+        .iron-plate {
+            background: #222;
+            border: 4px solid #444;
+            border-bottom-color: #111;
+            border-right-color: #111;
+            padding: 10px 15px;
+            box-shadow: 4px 4px 0px rgba(0,0,0,0.5);
+            position: relative;
+        }
+
+
+
+        .hud-left {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            width: 180px;
+        }
+
+        .hud-right {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            text-align: right;
+        }
+
+        .hud-top {
+            position: absolute;
+            top: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+
+
+        .label {
+            font-size: 10px;
+            color: #888;
+            text-transform: uppercase;
+            margin-bottom: 2px;
+        }
+
+        .value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #fff;
+            line-height: 1;
+        }
+
+
+
+        .reticle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 40px;
+            height: 40px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            transform: translate(-50%, -50%);
+        }
+
+            .reticle::after {
+                content: '';
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                width: 2px;
+                height: 10px;
+                background: red;
+                transform: translate(-50%, -50%);
+            }
+
+            .reticle::before {
+                content: '';
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                width: 10px;
+                height: 2px;
+                background: red;
+                transform: translate(-50%, -50%);
+            }
+
+
+
+        #mg-reticle {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #fbbf24;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+
+
+
+        .lead-marker {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border: 2px solid #ef4444;
+            transform: translate(-50%, -50%);
+            display: none;
+            z-index: 10;
+        }
+
+
+
+        #binocular-overlay {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle, transparent 30%, black 70%);
+            display: none;
+            border: 100px solid black;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+
+
+        #menu {
+            position: fixed;
+            inset: 0;
+            background: #111;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            pointer-events: all;
+        }
+
+        .btn-iron {
+            background: #333;
+            border: 4px solid #555;
+            color: #fff;
+            padding: 15px 40px;
+            margin: 10px;
+            font-weight: bold;
+            font-size: 18px;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+            .btn-iron:active {
+                transform: scale(0.95);
+                background: #444;
+            }
+
+
+
+        .overheat-warning {
+            color: #ef4444;
+            animation: blink 0.5s infinite;
+            display: none;
+        }
+
+        @keyframes blink {
+            0%, 100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0;
+            }
+        }
+    </style>
+
+</head>
+
+<body>
+
+
+
+    <div id="binocular-overlay"></div>
+
+
+
+    <div id="ui">
+
+        <div id="menu">
+
+            <div class="iron-plate mb-8">
+
+                <h1 class="text-4xl">ГРОМ: СТАЛЬ И ОГОНЬ</h1>
+
+            </div>
+
+            <div class="flex">
+
+                <button onclick="startGame('tank')" class="btn-iron">ТАНК</button>
+
+                <button onclick="startGame('ship')" class="btn-iron">КОРАБЛЬ</button>
+
+            </div>
+
+            <p class="mt-8 text-gray-500 text-xs">WASD - Движение | Мышь - Огонь | Пробел - Пулемет | C - Вид | B - Бинокль</p>
+
+        </div>
+
+
+
+        <div id="game-hud" class="hidden">
+
+            <div id="lead-markers-container"></div>
+
+            <div class="reticle"></div>
+
+            <div id="mg-reticle"></div>
+
+
+
+            <div class="hud-top iron-plate">
+
+                <div id="target-info" class="text-xs font-bold text-yellow-600">СИСТЕМА НАВЕДЕНИЯ ГАК-1</div>
+
+                <div id="mg-status" class="overheat-warning text-[10px] mt-1">ПЕРЕГРЕВ МГ!</div>
+
+            </div>
+
+
+
+            <div class="hud-left iron-plate">
+
+                <div class="label">Скорость км/ч</div>
+
+                <div class="value" id="speed">00</div>
+
+                <div class="mt-4 label">Орудие</div>
+
+                <div class="w-full h-3 bg-black border border-zinc-700 p-0.5 mb-2">
+
+                    <div id="reload-bar" class="h-full bg-yellow-600 w-0"></div>
+
+                </div>
+
+                <div class="label">Пулемет (МГ)</div>
+
+                <div class="w-full h-3 bg-black border border-zinc-700 p-0.5">
+
+                    <div id="mg-heat-bar" class="h-full bg-orange-600 w-0 transition-all duration-100"></div>
+
+                </div>
+
+            </div>
+
+
+
+            <div class="hud-right iron-plate">
+
+                <div class="label">Объект</div>
+
+                <div id="active-mode" class="value text-yellow-600">---</div>
+
+                <div id="cam-name" class="text-[10px] mt-2 text-zinc-500 font-bold">ОКУЛЯР №1</div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <script>
+
+        const CONFIG = {
+
+            tank: { engine: 32000, steer: 1.8, size: [4, 1.4, 6], color: 0x2d362d, damping: 0.96 },
+
+            ship: { engine: 55000, steer: 0.5, size: [6, 3, 22], color: 0x4a4a4a, damping: 0.99 },
+
+            shellSpeed: 700,
+
+            bulletSpeed: 35,
+
+            reload: 2800,
+
+            mgOverheatMax: 100,
+
+            mgCoolingRate: 0.5,
+
+            mgHeatingRate: 1.5
+
+        };
+
+
+
+        let scene, camera, renderer, world, activeMode = 'tank';
+
+        let playerModel, pBody, pTurret, pBarrel, pMG, pBarrelVisual;
+
+        let shells = [], bullets = [], planes = [], particles = [], debris = [];
+
+        let isGameRunning = false;
+
+        let lastShootTime = 0, lastMGTime = 0;
+
+        let mgHeat = 0, mgOverheated = false;
+
+        let mouseX = 0, mouseY = 0, camMode = 'third', isBinoculars = false;
+
+        let recoilOffset = 0;
+
+        const keys = {};
+
+
+
+        function startGame(mode) {
+
+            activeMode = mode;
+
+            document.getElementById('menu').style.display = 'none';
+
+            document.getElementById('game-hud').classList.remove('hidden');
+
+            document.getElementById('active-mode').innerText = mode === 'tank' ? 'Т-80' : 'ЛК-4';
+
+            init();
+
+            isGameRunning = true;
+
+            animate();
+
+        }
+
+
+
+        function init() {
+
+            world = new CANNON.World();
+
+            world.gravity.set(0, -9.82, 0);
+
+            // Добавляем оптимизацию для физики
+
+            world.broadphase = new CANNON.NaiveBroadphase();
+
+            world.solver.iterations = 10;
+
+
+
+            scene = new THREE.Scene();
+
+            scene.background = new THREE.Color(0x87ceeb);
+
+            scene.fog = new THREE.Fog(0x87ceeb, 500, 6000);
+
+
+
+            camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.5, 15000);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+
+            renderer.setSize(window.innerWidth, window.innerHeight);
+
+            renderer.shadowMap.enabled = true;
+
+            document.body.appendChild(renderer.domElement);
+
+
+
+            const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+
+            sun.position.set(200, 500, 100);
+
+            sun.castShadow = true;
+
+            scene.add(sun, new THREE.AmbientLight(0xffffff, 0.6));
+
+
+
+            createEnvironment();
+
+            createPlayer();
+
+            spawnPlanes();
+
+
+
+            window.addEventListener('mousemove', e => {
+
+                mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+
+                mouseY = (e.clientY / window.innerHeight) * 2 - 1;
+
+            });
+
+            window.addEventListener('keydown', e => {
+
+                keys[e.code] = true;
+
+                if (e.code === 'KeyC') camMode = camMode === 'third' ? 'first' : 'third';
+
+                if (e.code === 'KeyB') {
+
+                    isBinoculars = !isBinoculars;
+
+                    document.getElementById('binocular-overlay').style.display = isBinoculars ? 'block' : 'none';
+
+                    camera.fov = isBinoculars ? 15 : 70;
+
+                    camera.updateProjectionMatrix();
+
+                }
+
+            });
+
+            window.addEventListener('keyup', e => keys[e.code] = false);
+
+            window.addEventListener('mousedown', e => { if (isGameRunning && e.button === 0) fireMain(); });
+
+        }
+
+
+
+        function createEnvironment() {
+
+            const size = 80000;
+
+            const color = activeMode === 'ship' ? 0x1a3a5a : 0x3d4a3d;
+
+
+
+            // Визуальная земля
+
+            const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ color: color }));
+
+            groundMesh.rotation.x = -Math.PI / 2;
+
+            groundMesh.receiveShadow = true;
+
+            scene.add(groundMesh);
+
+
+
+            // ФИЗИЧЕСКАЯ ЗЕМЛЯ (Решение проблемы проваливания)
+
+            const groundBody = new CANNON.Body({
+
+                mass: 0, // Статичный объект
+
+                shape: new CANNON.Plane()
+
+            });
+
+            groundBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
+
+            world.addBody(groundBody);
+
+
+
+            // Декор
+
+            for (let i = 0; i < 100; i++) {
+
+                const h = new THREE.Mesh(new THREE.SphereGeometry(10 + Math.random() * 40, 8, 8), groundMesh.material);
+
+                h.position.set((Math.random() - 0.5) * 10000, -5, (Math.random() - 0.5) * 10000);
+
+                h.scale.y = 0.2;
+
+                scene.add(h);
+
+            }
+
+        }
+
+
+
+        function createPlayer() {
+
+            playerModel = new THREE.Group();
+
+            const conf = CONFIG[activeMode];
+
+            const mat = new THREE.MeshStandardMaterial({ color: conf.color });
+
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+
+
+
+            // Корпус
+
+            const bodyGroup = new THREE.Group();
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(...conf.size), mat);
+
+            body.castShadow = true;
+
+            bodyGroup.add(body);
+
+
+
+            if (activeMode === 'tank') {
+
+                for (let i = 0; i < 6; i++) {
+
+                    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.8, 12), darkMat);
+
+                    wheel.rotation.z = Math.PI / 2;
+
+                    wheel.position.set(-2, -0.6, -2.5 + i);
+
+                    bodyGroup.add(wheel);
+
+                    const wheelR = wheel.clone();
+
+                    wheelR.position.x = 2;
+
+                    bodyGroup.add(wheelR);
+
+                }
+
+            }
+
+            playerModel.add(bodyGroup);
+
+
+
+            // Башня
+
+            pTurret = new THREE.Group();
+
+            pTurret.position.y = activeMode === 'tank' ? 1.0 : 3;
+
+            const tMesh = new THREE.Mesh(new THREE.BoxGeometry(activeMode === 'tank' ? 2.8 : 4, 1.2, activeMode === 'tank' ? 3.5 : 5.5), mat);
+
+            tMesh.castShadow = true;
+
+            pTurret.add(tMesh);
+
+
+
+            pBarrel = new THREE.Group();
+
+            pBarrelVisual = new THREE.Group();
+
+            const bMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 5.5, 12), mat);
+
+            bMesh.rotation.x = Math.PI / 2;
+
+            bMesh.position.z = 2.75;
+
+            bMesh.castShadow = true;
+
+
+
+            const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.8, 12), darkMat);
+
+            muzzle.rotation.x = Math.PI / 2;
+
+            muzzle.position.z = 5.5;
+
+
+
+            pBarrelVisual.add(bMesh, muzzle);
+
+            pBarrel.add(pBarrelVisual);
+
+            pTurret.add(pBarrel);
+
+
+
+            pMG = new THREE.Group();
+
+            pMG.position.set(0.8, 0.8, 0.5);
+
+            const mgBase = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.6), darkMat);
+
+            const mgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.8), darkMat);
+
+            mgBarrel.rotation.x = Math.PI / 2;
+
+            mgBarrel.position.z = 0.9;
+
+            pMG.add(mgBase, mgBarrel);
+
+            pTurret.add(pMG);
+
+
+
+            playerModel.add(pTurret);
+
+            scene.add(playerModel);
+
+
+
+            // Физическое тело танка
+
+            pBody = new CANNON.Body({
+
+                mass: activeMode === 'tank' ? 3000 : 25000,
+
+                shape: new CANNON.Box(new CANNON.Vec3(conf.size[0] / 2, conf.size[1] / 2, conf.size[2] / 2)),
+
+                linearDamping: 0.6,
+
+                angularDamping: 0.7
+
+            });
+
+            // Появляем танк выше уровня земли (y=10), чтобы он упал на неё
+
+            pBody.position.set(0, 10, 0);
+
+            world.addBody(pBody);
+
+        }
+
+
+
+        function spawnPlanes() {
+
+            for (let i = 0; i < 30; i++) {
+
+                const group = new THREE.Group();
+
+                const mat = new THREE.MeshStandardMaterial({ color: 0x4a4a4a });
+
+                const glassMat = new THREE.MeshStandardMaterial({ color: 0x88ccff, transparent: true, opacity: 0.6 });
+
+
+
+                const fus = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.4, 10, 8), mat);
+
+                fus.rotation.x = Math.PI / 2;
+
+                const wings = new THREE.Mesh(new THREE.BoxGeometry(14, 0.2, 3), mat);
+
+                wings.position.z = 1;
+
+                const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 8), glassMat);
+
+                cockpit.scale.z = 2;
+
+                cockpit.position.set(0, 0.6, 1.5);
+
+                const tailH = new THREE.Mesh(new THREE.BoxGeometry(4, 0.1, 1.5), mat);
+
+                tailH.position.z = -4.5;
+
+                const tailV = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2, 1.5), mat);
+
+                tailV.position.set(0, 1, -4.5);
+
+                const propNode = new THREE.Group();
+
+                const propBlade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 4, 0.3), new THREE.MeshBasicMaterial({ color: 0x111 }));
+
+                propNode.add(propBlade);
+
+                propNode.position.z = 5.1;
+
+
+
+                group.add(fus, wings, cockpit, tailH, tailV, propNode);
+
+                scene.add(group);
+
+
+
+                const m = document.createElement('div');
+
+                m.className = 'lead-marker';
+
+                document.getElementById('lead-markers-container').appendChild(m);
+
+
+
+                const angle = Math.random() * Math.PI * 2;
+
+                const dist = 1200 + Math.random() * 2000;
+
+
+
+                planes.push({
+
+                    mesh: group, propeller: propNode,
+
+                    hp: 50, time: Math.random() * 200,
+
+                    centerX: Math.cos(angle) * dist,
+
+                    centerZ: Math.sin(angle) * dist,
+
+                    radius: 600 + Math.random() * 1000,
+
+                    speed: 0.0012 + Math.random() * 0.0015,
+
+                    h: 250 + Math.random() * 400,
+
+                    dead: false, falling: false, marker: m
+
+                });
+
+            }
+
+        }
+
+
+
+        function fireMain() {
+
+            const now = Date.now();
+
+            if (now - lastShootTime < CONFIG.reload) return;
+
+            lastShootTime = now;
+
+
+
+            recoilOffset = 1.2;
+
+            const pos = pBarrelVisual.getWorldPosition(new THREE.Vector3());
+
+            const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(pBarrel.getWorldQuaternion(new THREE.Quaternion()));
+
+
+
+            const shell = new THREE.Mesh(new THREE.SphereGeometry(0.5), new THREE.MeshBasicMaterial({ color: 0xffaa00 }));
+
+            shell.position.copy(pos);
+
+            scene.add(shell);
+
+
+
+            const b = new CANNON.Body({ mass: 60, shape: new CANNON.Sphere(0.5) });
+
+            b.position.copy(pos);
+
+            b.velocity.set(dir.x * CONFIG.shellSpeed, dir.y * CONFIG.shellSpeed, dir.z * CONFIG.shellSpeed);
+
+            world.addBody(b);
+
+            shells.push({ mesh: shell, body: b, birth: now });
+
+
+
+            pBody.applyImpulse(new CANNON.Vec3(-dir.x * 15000, 0, -dir.z * 15000), pBody.position);
+
+            createExplosion(pos, 0xffcc00, 20, 2);
+
+        }
+
+
+
+        function fireMG() {
+
+            if (mgOverheated) return;
+
+            const now = Date.now();
+
+            if (now - lastMGTime < 60) return;
+
+            lastMGTime = now;
+
+
+
+            mgHeat += CONFIG.mgHeatingRate;
+
+            if (mgHeat >= CONFIG.mgOverheatMax) {
+
+                mgOverheated = true;
+
+                document.getElementById('mg-status').style.display = 'block';
+
+            }
+
+
+
+            const pos = pMG.getWorldPosition(new THREE.Vector3());
+
+            const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(pMG.getWorldQuaternion(new THREE.Quaternion()));
+
+            const spawnPos = pos.clone().add(dir.clone().multiplyScalar(2));
+
+
+
+            const tracer = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 10), new THREE.MeshBasicMaterial({ color: 0xffe600 }));
+
+            tracer.position.copy(spawnPos);
+
+            tracer.lookAt(spawnPos.clone().add(dir));
+
+            scene.add(tracer);
+
+            bullets.push({ mesh: tracer, dir: dir, birth: now });
+
+        }
+
+
+
+        function createExplosion(pos, color = 0xff6600, count = 15, scale = 1) {
+
+            for (let i = 0; i < count; i++) {
+
+                const p = new THREE.Mesh(new THREE.BoxGeometry(0.5 * scale, 0.5 * scale, 0.5 * scale), new THREE.MeshBasicMaterial({ color: color }));
+
+                p.position.copy(pos).add(new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3));
+
+                scene.add(p);
+
+                particles.push({ mesh: p, vel: new THREE.Vector3((Math.random() - 0.5) * 20, Math.random() * 20, (Math.random() - 0.5) * 20), life: 1 });
+
+            }
+
+        }
+
+
+
+        function breakPlane(plane) {
+
+            if (plane.falling) return;
+
+            plane.falling = true;
+
+            plane.marker.style.display = 'none';
+
+            createExplosion(plane.mesh.position, 0xffaa00, 40, 4);
+
+        }
+
+
+
+        function update() {
+
+            if (!isGameRunning) return;
+
+            world.step(1 / 60);
+
+
+
+            const conf = CONFIG[activeMode];
+
+            const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(pBody.quaternion);
+
+
+
+            if (keys['KeyW']) pBody.applyForce(new CANNON.Vec3(forward.x * conf.engine, 0, forward.z * conf.engine), pBody.position);
+
+            if (keys['KeyS']) pBody.applyForce(new CANNON.Vec3(-forward.x * conf.engine, 0, -forward.z * conf.engine), pBody.position);
+
+
+
+            if (keys['KeyA']) pBody.angularVelocity.y = THREE.MathUtils.lerp(pBody.angularVelocity.y, conf.steer, 0.1);
+
+            else if (keys['KeyD']) pBody.angularVelocity.y = THREE.MathUtils.lerp(pBody.angularVelocity.y, -conf.steer, 0.1);
+
+            else pBody.angularVelocity.y *= 0.9;
+
+
+
+            if (keys['Space']) fireMG();
+
+            else {
+
+                mgHeat = Math.max(0, mgHeat - CONFIG.mgCoolingRate);
+
+                if (mgHeat === 0 && mgOverheated) {
+
+                    mgOverheated = false;
+
+                    document.getElementById('mg-status').style.display = 'none';
+
+                }
+
+            }
+
+
+
+            playerModel.position.copy(pBody.position);
+
+            playerModel.quaternion.copy(pBody.quaternion);
+
+
+
+            pTurret.rotation.y = THREE.MathUtils.lerp(pTurret.rotation.y, -mouseX * Math.PI, 0.05);
+
+            pBarrel.rotation.x = THREE.MathUtils.lerp(pBarrel.rotation.x, mouseY * 0.45, 0.05);
+
+            pMG.rotation.x = pBarrel.rotation.x;
+
+
+
+            recoilOffset = THREE.MathUtils.lerp(recoilOffset, 0, 0.1);
+
+            pBarrelVisual.position.z = -recoilOffset;
+
+
+
+            if (isBinoculars) {
+
+                const head = pTurret.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, activeMode === 'tank' ? 2.5 : 6, 0));
+
+                camera.position.copy(head);
+
+                camera.lookAt(head.clone().add(new THREE.Vector3(0, 0, 100).applyQuaternion(pBarrel.getWorldQuaternion(new THREE.Quaternion()))));
+
+                pTurret.visible = false;
+
+            } else {
+
+                pTurret.visible = true;
+
+                if (camMode === 'third') {
+
+                    const offset = new THREE.Vector3(0, activeMode === 'tank' ? 9 : 20, activeMode === 'tank' ? -30 : -55).applyQuaternion(pTurret.getWorldQuaternion(new THREE.Quaternion()));
+
+                    camera.position.lerp(playerModel.position.clone().add(offset), 0.1);
+
+                    camera.lookAt(playerModel.position.clone().add(new THREE.Vector3(0, 3, 0)));
+
+                } else {
+
+                    const head = pTurret.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, activeMode === 'tank' ? 2 : 5, 0));
+
+                    camera.position.copy(head);
+
+                    camera.lookAt(head.clone().add(new THREE.Vector3(0, 0, 20).applyQuaternion(pBarrel.getWorldQuaternion(new THREE.Quaternion()))));
+
+                }
+
+            }
+
+
+
+            planes.forEach(p => {
+
+                if (!p.dead) {
+
+                    p.propeller.rotation.z += 0.5;
+
+                    if (!p.falling) {
+
+                        p.time += p.speed;
+
+                        const nextX = p.centerX + Math.cos(p.time) * p.radius;
+
+                        const nextZ = p.centerZ + Math.sin(p.time) * p.radius;
+
+                        const lookAtTarget = new THREE.Vector3(
+
+                            p.centerX + Math.cos(p.time + 0.1) * p.radius,
+
+                            p.h + Math.sin(p.time * 2) * 10,
+
+                            p.centerZ + Math.sin(p.time + 0.1) * p.radius
+
+                        );
+
+                        p.mesh.position.set(nextX, p.h + Math.sin(p.time * 2) * 10, nextZ);
+
+                        p.mesh.lookAt(lookAtTarget);
+
+                        p.mesh.rotation.z = THREE.MathUtils.lerp(p.mesh.rotation.z, -0.6, 0.05);
+
+                        const screen = p.mesh.position.clone().project(camera);
+
+                        const isInView = screen.z < 1 && Math.abs(screen.x) < 0.98 && Math.abs(screen.y) < 0.98;
+
+                        if (isInView) {
+
+                            p.marker.style.display = 'block';
+
+                            p.marker.style.left = (screen.x * 0.5 + 0.5) * window.innerWidth + 'px';
+
+                            p.marker.style.top = (-screen.y * 0.5 + 0.5) * window.innerHeight + 'px';
+
+                        } else p.marker.style.display = 'none';
+
+                    } else {
+
+                        p.mesh.position.y -= 1.5;
+
+                        p.mesh.rotation.z += 0.1;
+
+                        p.mesh.rotation.x += 0.05;
+
+                        if (Math.random() > 0.5) createExplosion(p.mesh.position, 0x222222, 1, 0.8);
+
+                        if (p.mesh.position.y < 2) {
+
+                            p.dead = true; scene.remove(p.mesh);
+
+                            createExplosion(p.mesh.position, 0xffaa00, 50, 6);
+
+                        }
+
+                    }
+
+                }
+
+            });
+
+
+
+            for (let i = shells.length - 1; i >= 0; i--) {
+
+                const s = shells[i]; s.mesh.position.copy(s.body.position);
+
+                planes.forEach(p => {
+
+                    if (!p.falling && s.mesh.position.distanceTo(p.mesh.position) < 28) { breakPlane(p); s.birth = 0; }
+
+                });
+
+                if (Date.now() - s.birth > 7000 || s.mesh.position.y < 0.1) {
+
+                    createExplosion(s.mesh.position, 0x555555, 15);
+
+                    scene.remove(s.mesh); world.removeBody(s.body); shells.splice(i, 1);
+
+                }
+
+            }
+
+
+
+            for (let i = bullets.length - 1; i >= 0; i--) {
+
+                const b = bullets[i]; b.mesh.position.add(b.dir.clone().multiplyScalar(CONFIG.bulletSpeed));
+
+                planes.forEach(p => {
+
+                    if (!p.falling && b.mesh.position.distanceTo(p.mesh.position) < 18) {
+
+                        p.hp -= 8; b.birth = 0; createExplosion(b.mesh.position, 0xffffff, 2, 0.5);
+
+                        if (p.hp <= 0) breakPlane(p);
+
+                    }
+
+                });
+
+                if (Date.now() - b.birth > 3000 || b.mesh.position.y < 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
+
+            }
+
+
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+
+                const p = particles[i]; p.mesh.position.add(p.vel); p.life -= 0.04;
+
+                if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+
+            }
+
+
+
+            document.getElementById('speed').innerText = Math.round(pBody.velocity.length() * 3.6).toString().padStart(2, '0');
+
+            document.getElementById('reload-bar').style.width = Math.min(100, (Date.now() - lastShootTime) / CONFIG.reload * 100) + "%";
+
+            document.getElementById('mg-heat-bar').style.width = (mgHeat / CONFIG.mgOverheatMax * 100) + "%";
+
+        }
+
+
+
+        function animate() {
+
+            if (!isGameRunning) return;
+
+            requestAnimationFrame(animate);
+
+            update();
+
+            renderer.render(scene, camera);
+
+        }
+
+    </script>
+
+</body>
+
+</html>
